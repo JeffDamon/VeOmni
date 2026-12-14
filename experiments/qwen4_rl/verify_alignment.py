@@ -49,6 +49,23 @@ class AlignmentTest(unittest.TestCase):
         _, _, ids = self.gates[0](logits)
         torch.testing.assert_close(ids, logits.topk(2).indices)
 
+    def test_replayed_subset_normalization(self):
+        targets = torch.tensor([[[2, 3], [1, 2]]], dtype=torch.int16).expand(3, -1, -1)
+        self.routing.prepare({"input_ids": self.tokens, "routed_experts": targets}, pad_size=0)
+        logits = torch.tensor([[200.0, 2.0, 1.0, 0.0]] * 3, requires_grad=True)
+        _, weights, ids = self.gates[0](logits)
+        torch.testing.assert_close(ids, targets[:, 0].long())
+        torch.testing.assert_close(weights, logits[:, 2:].softmax(-1))
+        weights[:, 0].sum().backward()
+        self.assertTrue(torch.isfinite(logits.grad).all())
+        self.assertGreater(logits.grad[:, 2:].abs().sum().item(), 0)
+
+        self.gates[1].norm_topk_prob = False
+        ordinary = torch.tensor([[3.0, 2.0, 1.0, 0.0]] * 3)
+        _, weights, ids = self.gates[1](ordinary)
+        torch.testing.assert_close(ids, targets[:, 1].long())
+        torch.testing.assert_close(weights, ordinary.softmax(-1)[:, 1:3])
+
     def test_reject_missing_or_misshaped_routes(self):
         with self.assertRaisesRegex(RuntimeError, "Missing rollout routes"):
             self.routing.prepare({"input_ids": self.tokens}, pad_size=0)

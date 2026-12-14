@@ -5,6 +5,12 @@ from a veRL FSDP-Turbo actor and two vLLM-Ascend TP8 replicas. The patch
 targets veRL. It reuses veRL's VeOmni router replay controller and leaves
 the VeOmni training engine unchanged.
 
+The [original experiment](https://github.com/JeffDamon/VeOmni/tree/fbae7cefd26865d523c61249edf574a88d534e18/experiments/qwen4_rl)
+contains the patch and launch settings used for the A3 measurements below.
+The next revision uses a softmax over the selected logits for normalized
+gates. This avoids division by zero if all replayed probabilities underflow.
+It also allows an unset `PYTHONPATH`. These changes have CPU coverage only.
+
 ## Integration
 
 Use an isolated copy of a veRL checkout with Qwen4 FSDP-Turbo support.
@@ -18,7 +24,7 @@ From this directory, set `OVERLAY` to the fresh checkout root and run
 ```bash
 git -C "$OVERLAY" apply --check "$PWD/verl.patch"
 git -C "$OVERLAY" apply "$PWD/verl.patch"
-cp run.sh test_alignment.py "$OVERLAY/"
+cp run.sh verify_alignment.py "$OVERLAY/"
 ```
 
 Run the following inside the training environment with `OVERLAY` set to
@@ -30,7 +36,7 @@ writable `/rl-state` and `/work/logs` directories.
 
 ```bash
 export PYTHONPATH="$OVERLAY${PYTHONPATH:+:$PYTHONPATH}"
-python3 -B "$OVERLAY/test_alignment.py" -v
+python3 -B "$OVERLAY/verify_alignment.py" -v
 numactl --interleave=all bash "$OVERLAY/run.sh" data.train_max_samples=10000
 ```
 
@@ -59,3 +65,20 @@ and rollout log probabilities over valid response tokens. The checker
 requires contiguous steps from 1, valid tokens and a finite value strictly
 below 0.01 on **every** step. It also reports the unweighted mean of the
 step means. Task accuracy requires a separate evaluation.
+
+## Results for the original experiment
+
+| Window | Mean of step means | Steps below 0.01 |
+| --- | ---: | ---: |
+| Baseline, first 7 | 0.04593840 | 0 of 7 |
+| R3 and FP32, first 7 | 0.00773123 | 7 of 7 |
+| R3 and FP32, first 436 | 0.00754779 | 433 of 436 |
+
+The first seven step means decreased by 83.17% on average. The mean step
+time changed from 344.84 s to 342.75 s and mean generation time from
+76.49 s to 79.49 s. The sampled responses differed across runs.
+
+The longer snapshot **failed** the strict check at steps 157 (0.01002106),
+347 (0.01098143) and 348 (0.01098461). Its last 88 steps were below 0.01.
+The snapshot covers part of a 500-step run. The data do not establish a
+cause for the three excursions.

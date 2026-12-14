@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Run in the same container and Python environment as the baseline launcher.
 overlay=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-export PYTHONPATH="$overlay:$ASCEND_TOOLKIT_HOME/python/site-packages:$ASCEND_TOOLKIT_HOME/opp/built-in/op_impl/ai_core/tbe:$PYTHONPATH"
+export PYTHONPATH="$overlay:$ASCEND_TOOLKIT_HOME/python/site-packages:$ASCEND_TOOLKIT_HOME/opp/built-in/op_impl/ai_core/tbe${PYTHONPATH:+:$PYTHONPATH}"
 export GEN_TP=8 NDEVICES_PER_NODE=16 NNODES=1 FSDP_SIZE=16 EP_SIZE=16 VP_SIZE=16
 export MAX_PROMPT_LENGTH=1024 MAX_RESPONSE_LENGTH=2048
 export MODEL_PATH=/inputs/model TRAIN_FILE=/inputs/train.parquet TEST_FILE=/inputs/test.parquet

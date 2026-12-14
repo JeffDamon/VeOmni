@@ -82,7 +82,7 @@ diff --git a/verl/workers/engine/fsdp/qwen4_routing.py b/verl/workers/engine/fsd
 new file mode 100644
 --- /dev/null
 +++ b/verl/workers/engine/fsdp/qwen4_routing.py
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Replay rollout expert IDs in the Qwen4 FSDP-Turbo actor."""
 +
@@ -118,11 +118,12 @@ new file mode 100644
 +
 +    def _select(self, gate, inputs, output):
 +        logits, weights, native_ids = output
-+        scores = torch.softmax(logits, dim=-1, dtype=torch.float32)
-+        ids = self.on_router_forward(gate, scores, native_ids)
-+        selected = scores.gather(-1, ids)
++        ids = self.on_router_forward(gate, logits, native_ids)
 +        if gate.norm_topk_prob:
-+            selected = selected / selected.sum(dim=-1, keepdim=True)
++            # A replayed subset can have zero mass after full-distribution rounding.
++            selected = torch.softmax(logits.gather(-1, ids), dim=-1, dtype=torch.float32)
++        else:
++            selected = torch.softmax(logits, dim=-1, dtype=torch.float32).gather(-1, ids)
 +        return logits, selected.to(weights.dtype), ids
 diff --git a/verl/workers/rollout/vllm/vllm_async_server.py b/verl/workers/rollout/vllm/vllm_async_server.py
 --- a/verl/workers/rollout/vllm/vllm_async_server.py
