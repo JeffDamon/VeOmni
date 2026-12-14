@@ -75,6 +75,11 @@ from veomni.models.loss_utils import ForCausalLMLoss, load_balancing_loss
 
 # Additional imports for patches
 from veomni.models.modeling_base import VeOmniPreTrainedModel as PreTrainedModel
+from veomni.models.transformers.qwen4_exp.checkpoint_tensor_converter import (
+    convert_qwen4_exp_fqn_to_index_mapping,
+    create_qwen4_exp_checkpoint_tensor_converter,
+)
+from veomni.models.transformers.qwen4_exp.configuration_qwen4_moe import Qwen4MoeConfig
 from veomni.models.transformers.qwen4_exp.packed_ple import (
     correct_packed_ple_convolution,
     local_packed_boundary_indices,
@@ -3689,6 +3694,8 @@ class Qwen4ExpCausalLMOutputWithLogProbs(FusedLinearAuxOutputMixin, Qwen4ExpCaus
 
 @auto_docstring
 class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin):
+    _create_checkpoint_tensor_converter = staticmethod(create_qwen4_exp_checkpoint_tensor_converter)
+    _convert_fqn_to_index_mapping = staticmethod(convert_qwen4_exp_fqn_to_index_mapping)
     _tied_weights_keys = {"lm_head.weight": "model.language_model.embed_tokens.weight"}
     # Reference: fix gemma3 grad acc #37208
     accepts_loss_kwargs = False
@@ -4087,11 +4094,28 @@ class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin)
         # --- Patch.1 ---
 
 
+class Qwen4MoeForConditionalGeneration(Qwen4ExpForConditionalGeneration):
+    """Reuse the Qwen4-Exp SFT implementation with the Qwen4 MoE schema."""
+
+    config_class = Qwen4MoeConfig
+
+    def __init__(self, config):
+        super().__init__(config)
+        if config.text_config.split_ngram_parts == 1:
+            # Some training checkpoints store PLE as one matrix. Resolve the key
+            # before the loader reads its rank-local ExtraParallel slice.
+            self._checkpoint_conversion_mapping = {
+                **(getattr(self, "_checkpoint_conversion_mapping", {}) or {}),
+                r"\.ngram_embedding\.weight$": ".ngram_embedding.shard_0.weight",
+            }
+
+
 __all__ = [
     "Qwen4ExpVisionModel",
     "Qwen4ExpTextModel",
     "Qwen4ExpModel",
     "Qwen4ExpForCausalLM",
     "Qwen4ExpForConditionalGeneration",
+    "Qwen4MoeForConditionalGeneration",
     "Qwen4ExpPreTrainedModel",
 ]
