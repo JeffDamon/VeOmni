@@ -219,7 +219,7 @@ class Qwen4Template(ChatTemplate):
         normalized_messages = []
         for message in messages:
             content = message.get("content")
-            if image_token_counts and message["role"] == "user" and isinstance(content, str) and "<image>" in content:
+            if message["role"] == "user" and isinstance(content, str) and "<image>" in content:
                 parts = []
                 for index, text in enumerate(content.split("<image>")):
                     if index:

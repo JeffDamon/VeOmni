@@ -100,10 +100,11 @@ def test_qwen4_moe_sft_keeps_qwen4_exp_packing_and_gradients(tmp_path):
     assert model._create_checkpoint_tensor_converter(model).should_skip_without_loading("mtp.layers.0.weight")
 
 
-def test_qwen4_template_requires_an_image_for_a_structured_image_part():
+@pytest.mark.parametrize("content", ["Before <image> after", [{"type": "image"}]])
+def test_qwen4_template_requires_an_image_for_each_marker(content):
     template = build_chat_template("qwen4", TinyQwen4Tokenizer())
     with pytest.raises(ValueError, match="matching images"):
-        template.encode_messages([{"role": "user", "content": [{"type": "image"}]}])
+        template.encode_messages([{"role": "user", "content": content}])
 
 
 def test_qwen4_moe_accepts_a_consolidated_ple_checkpoint_key():
@@ -156,7 +157,8 @@ def test_qwen4_moe_packs_coco_images_and_text_with_aligned_targets(tmp_path):
 
     collator = MainCollator(metadata_collate_func=model.get_metadata_collate_func())
     batch = collator([text_example, image_example])
-    assert batch["input_ids"].shape == batch["image_mask"].shape
+    assert batch["input_ids"].shape == batch["image_mask"].shape == batch["video_mask"].shape
+    assert not batch["video_mask"].any()
     assert batch["image_mask"].nonzero()[:, -1].tolist() == [8, 9]
     assert batch["multimodal_metadata"]["image_grid_thw_list"] == [[1, 4, 2]]
     result = model(**batch, use_cache=False)

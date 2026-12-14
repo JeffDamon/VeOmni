@@ -20,8 +20,10 @@ from transformers.models.qwen4_exp.configuration_qwen4_exp import (
     Qwen4ExpVisionConfig,
 )
 
+from veomni.models.configuration_base import VeOmniPretrainedConfig
 
-class Qwen4MoeTextConfig(Qwen4ExpTextConfig):
+
+class Qwen4MoeTextConfig(VeOmniPretrainedConfig, Qwen4ExpTextConfig):
     """Qwen4 MoE uses the Qwen4-Exp text schema with different QSA defaults."""
 
     model_type = "qwen4_moe_text"
@@ -33,13 +35,13 @@ class Qwen4MoeTextConfig(Qwen4ExpTextConfig):
     indexer_compress_ratio: int = 4
 
 
-class Qwen4MoeVisionConfig(Qwen4ExpVisionConfig):
+class Qwen4MoeVisionConfig(VeOmniPretrainedConfig, Qwen4ExpVisionConfig):
     model_type = "qwen4_moe_vision"
 
     out_hidden_size: int = 2048
 
 
-class Qwen4MoeConfig(Qwen4ExpConfig):
+class Qwen4MoeConfig(VeOmniPretrainedConfig, Qwen4ExpConfig):
     model_type = "qwen4_moe"
     sub_configs_defaults = {
         "vision_config": Qwen4MoeVisionConfig,

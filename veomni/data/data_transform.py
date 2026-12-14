@@ -493,6 +493,7 @@ def process_sample_qwen4_moe(
     tokenized_example["position_ids"] = position["position_ids"].squeeze(1)
     image_mask = input_ids == IMAGE_INPUT_INDEX
     tokenized_example["image_mask"] = image_mask
+    tokenized_example["video_mask"] = torch.zeros_like(image_mask)
     input_ids.masked_fill_(image_mask, 0)
     tokenized_example.update(image_inputs)
     return [tokenized_example]

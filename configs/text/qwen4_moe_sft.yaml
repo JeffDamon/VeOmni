@@ -1,4 +1,5 @@
-# Use with tasks/train_vlm.py. Override train_path with a dataset of {"messages": [...]} records.
+# Use tasks/train_vlm.py on Ascend with a world size divisible by 8 (PLE 8, EP 4).
+# Supply text-only {"messages": [...]} records without <image> markers.
 # Install xgrammar==0.2.9 to load the official tokenizer with Transformers 5.24.1.
 model:
   model_path: Qwen/Qwen4-35B-A3B

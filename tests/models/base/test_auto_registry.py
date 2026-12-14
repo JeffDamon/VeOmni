@@ -1175,9 +1175,14 @@ def test_cpu_hf_reference_constructs_without_optional_attention_kernels(monkeypa
 
 
 def test_qwen4_moe_checkpoint_config_round_trips_native_registration(tmp_path):
-    tiny_qwen4_moe_config().save_pretrained(tmp_path)
+    native = tiny_qwen4_moe_config()
+    native._set_ops_implementation(eager_ops_config())
+    native.save_pretrained(tmp_path)
     config = build_config(str(tmp_path), ops_implementation=eager_ops_config())
 
+    for root in (native, config):
+        for component in (root, root.text_config, root.vision_config):
+            assert component.ops_config.moe_implementation == "eager"
     assert config.model_type == "qwen4_moe"
     assert config.text_config.model_type == "qwen4_moe_text"
     assert config.vision_config.model_type == "qwen4_moe_vision"
