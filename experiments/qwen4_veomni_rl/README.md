@@ -2,14 +2,14 @@
 
 This recipe runs veRL with a native VeOmni actor and vLLM Ascend rollouts.
 Use the four source revisions below together. Each public fork also has
-the branch `repro/qwen4-35b-a3b-veomni-rl-a3-v10`.
+the branch `qwen4-ascend`.
 
 | Fork | Pinned source commit | Role |
 | --- | --- | --- |
-| VeOmni | [`962ae1680a7959ef267c122e1b9567a6e9529e76`](https://github.com/JeffDamon/VeOmni/commit/962ae1680a7959ef267c122e1b9567a6e9529e76) | Native Qwen4 MoE, R3 router replay, FP32 output projection, launch and audit scripts |
-| verl | [`d5185ecc9dd7c2c14ed3abcedacefd947dc69a0a`](https://github.com/JeffDamon/verl/commit/d5185ecc9dd7c2c14ed3abcedacefd947dc69a0a) | VeOmni integration, CPU optimizer state offload, routed expert IDs, profiling and full weight refresh |
-| vllm | [`65ada0c40e18d1100deee9c3deb351326a309e82`](https://github.com/JeffDamon/vllm/commit/65ada0c40e18d1100deee9c3deb351326a309e82) | Unmodified `wangx700/vllm` development revision |
-| vllm-ascend | [`215e90939d499cf0c34771e189396d7faaa57059`](https://github.com/JeffDamon/vllm-ascend/commit/215e90939d499cf0c34771e189396d7faaa57059) | [PR 4](https://github.com/wangx700/vllm-ascend/pull/4) at `8a437ae2` with the compiled TextGR gate mix limit raised to 16 rows |
+| [VeOmni](https://github.com/JeffDamon/VeOmni/tree/qwen4-ascend) | [`962ae1680a7959ef267c122e1b9567a6e9529e76`](https://github.com/JeffDamon/VeOmni/commit/962ae1680a7959ef267c122e1b9567a6e9529e76) | Native Qwen4 MoE, R3 router replay, FP32 output projection, launch and audit scripts |
+| [verl](https://github.com/JeffDamon/verl/tree/qwen4-ascend) | [`d5185ecc9dd7c2c14ed3abcedacefd947dc69a0a`](https://github.com/JeffDamon/verl/commit/d5185ecc9dd7c2c14ed3abcedacefd947dc69a0a) | VeOmni integration, CPU optimizer state offload, routed expert IDs, profiling and full weight refresh |
+| [vllm](https://github.com/JeffDamon/vllm/tree/qwen4-ascend) | [`65ada0c40e18d1100deee9c3deb351326a309e82`](https://github.com/JeffDamon/vllm/commit/65ada0c40e18d1100deee9c3deb351326a309e82) | Unmodified `wangx700/vllm` development revision |
+| [vllm-ascend](https://github.com/JeffDamon/vllm-ascend/tree/qwen4-ascend) | [`215e90939d499cf0c34771e189396d7faaa57059`](https://github.com/JeffDamon/vllm-ascend/commit/215e90939d499cf0c34771e189396d7faaa57059) | [PR 4](https://github.com/wangx700/vllm-ascend/pull/4) at `8a437ae2` with the compiled TextGR gate mix limit raised to 16 rows |
 
 ## Fetch a fixed snapshot
 
@@ -24,8 +24,8 @@ recipe="$ROOT/VeOmni/experiments/qwen4_veomni_rl"
 
 The script creates a new directory, fetches each full commit ID from its
 public fork and verifies the detached HEADs. It refuses existing paths.
-The VeOmni pin is the code commit immediately before this guide and the
-checkout helper. Keep this page open for the remaining instructions.
+The pinned VeOmni commit predates this guide and the checkout helper.
+Keep this page open for the remaining instructions.
 
 The two veRL patches mentioned in the original wrapper are already
 integrated into the pinned veRL source. The vLLM Ascend checkout includes
