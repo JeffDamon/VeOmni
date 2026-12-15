@@ -3692,6 +3692,14 @@ class Qwen4ExpCausalLMOutputWithLogProbs(FusedLinearAuxOutputMixin, Qwen4ExpCaus
 # ======================================================================
 
 
+class _Float32LMHead(nn.Linear):
+    """Compute rollout-compatible logits without rounding the projection to BF16."""
+
+    def forward(self, hidden_states):
+        with torch.autocast(device_type=hidden_states.device.type, enabled=False):
+            return F.linear(hidden_states.float(), self.weight.float())
+
+
 @auto_docstring
 class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin):
     _create_checkpoint_tensor_converter = staticmethod(create_qwen4_exp_checkpoint_tensor_converter)
@@ -3710,7 +3718,8 @@ class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin)
     def __init__(self, config):
         super().__init__(config)
         self.model = Qwen4ExpModel(config)
-        self.lm_head = nn.Linear(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
+        head_cls = _Float32LMHead if getattr(config, "head_dtype", None) == "float32" else nn.Linear
+        self.lm_head = head_cls(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
         impl = config.ops_config.cross_entropy_loss_implementation
         self.veomni_ce = VeomniOp("cross_entropy_loss", "standard", impl)
         self.loss_function = partial(ForCausalLMLoss, op=self.veomni_ce)

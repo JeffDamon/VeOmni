@@ -43,6 +43,7 @@ class Qwen4MoeVisionConfig(VeOmniPretrainedConfig, Qwen4ExpVisionConfig):
 
 class Qwen4MoeConfig(VeOmniPretrainedConfig, Qwen4ExpConfig):
     model_type = "qwen4_moe"
+    head_dtype: str | None = None
     sub_configs_defaults = {
         "vision_config": Qwen4MoeVisionConfig,
         "text_config": Qwen4MoeTextConfig,
