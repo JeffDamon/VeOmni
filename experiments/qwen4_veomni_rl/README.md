@@ -1,4 +1,24 @@
-# Qwen4-35B-A3B GRPO on Ascend A3 (v10)
+# Qwen4-35B-A3B GRPO on Ascend A3
+
+## Current launcher
+
+Use the matching VeOmni and verl commits from the A3 recipe lock. The entry
+`run_tp2_dp2_ep4_pr4_rows16.sh` requires verl with `actor.optim.state_offload`
+and `rollout.allow_full_weight_sleep`. The latter opts into deep sleep for a
+full actor weight refresh. Set it to false if your rollout uses partial
+weight updates. The entry keeps AIME validation before training and every
+25 steps. Profiling is disabled by default.
+
+Run `VEOMNI_CHECK_ONLY=1 bash "$entry"` before allocating the training workers.
+The audit checks the native model constructor, R3 configuration, and vLLM
+expert output alongside the training metrics. Set `--min-steps` explicitly
+for a shorter smoke test.
+
+## Archived v10 reproduction
+
+The checkout helper and the remaining instructions reproduce the original
+v10 run using its own launcher. Keep those revisions together. The old verl
+commit lacks the options required by the current launcher.
 
 This recipe runs veRL with a native VeOmni actor and vLLM Ascend rollouts.
 Use the four source revisions below together. Each public fork also has

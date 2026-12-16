@@ -17,17 +17,21 @@ def audit(path, expected):
     marks = {
         "actor": "Backend check actor=" + engine,
         "ref_config": "Backend check ref=" + engine,
-        "worker": "VeOmni model ready engine=VeOmniEngineWithLMHead model=" + model,
-        "trainer": "Total training steps: 500",
-        "r3": "replay=R3 forward_only=False",
+        "worker": "Built foundation model class: " + model,
+        "r3": "'mode': 'R3'",
+        "routed_experts": "--enable_return_routed_experts",
+        "trainer": "Total training steps: ",
     }
     evidence = {}
     steps = []
+    planned = None
     with path.open(encoding="utf-8", errors="replace") as f:
         for i, line in enumerate(f, 1):
             for key, text in marks.items():
                 if text in line:
                     evidence.setdefault(key, i)
+            if marks["trainer"] in line:
+                planned = int(line.split(marks["trainer"], 1)[1].split()[0])
             if "'strategy': 'fsdp_turbo'" in line or "FSDPTurboEngineWithLMHead" in line:
                 raise ValueError(f"Turbo backend found on line {i}")
             if "training/global_step:" not in line:
@@ -36,7 +40,7 @@ def audit(path, expected):
                 raise ValueError(f"Native VeOmni evidence missing before metrics on line {i}")
             fields = dict(re.findall(r"(?:^| - )([\w/]+):([^\s]+)", line))
             n = int(fields["training/global_step"])
-            if n != len(steps) + 1 or float(fields["training/rollout_probs_diff_valid"]) != 1:
+            if n != len(steps) + 1 or n > planned or float(fields["training/rollout_probs_diff_valid"]) != 1:
                 raise ValueError(f"Unexpected step or invalid response mask at step {n}")
             step = {"step": n, "line": i}
             for key in (METRIC, "actor/grad_norm", "actor/lr", "critic/rewards/mean", "timing_s/gen", "timing_s/step"):
@@ -56,6 +60,7 @@ def audit(path, expected):
         "backend_evidence_lines": evidence,
         "missing_evidence": sorted(set(marks) - set(evidence)),
         "completed": len(vals),
+        "planned": planned,
         "required": expected,
         "mean": statistics.mean(vals) if vals else None,
         "maximum": max(vals, default=None),

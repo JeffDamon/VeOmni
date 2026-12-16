@@ -46,7 +46,7 @@ exec python3 "$here/launch.py" \
     actor_rollout_ref.actor.veomni.entropy_checkpointing=True actor_rollout_ref.actor.use_torch_compile=False \
     actor_rollout_ref.actor.veomni.router_replay.mode=R3 \
     actor_rollout_ref.actor.optim.lr=1e-6 actor_rollout_ref.actor.optim.optimizer=adamw \
-    +actor_rollout_ref.actor.optim.override_optimizer_config.state_offload=cpu \
+    actor_rollout_ref.actor.optim.state_offload=cpu \
     actor_rollout_ref.actor.optim.lr_scheduler_type=constant actor_rollout_ref.actor.ppo_mini_batch_size=16 \
     actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1 actor_rollout_ref.actor.use_dynamic_bsz=False \
     actor_rollout_ref.actor.use_kl_loss=False actor_rollout_ref.actor.entropy_coeff=0 \
