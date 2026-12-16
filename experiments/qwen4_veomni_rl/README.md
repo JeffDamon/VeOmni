@@ -2,14 +2,37 @@
 
 ## Current launcher
 
-Use the matching VeOmni and verl commits from the A3 recipe lock. The entry
+This branch is a candidate for [verl PR #9271](https://github.com/verl-project/verl/pull/9271).
+The following revisions passed configuration validation with the VeOmni engine.
+A full A3 training run of this combination is pending. The published
+[recipe #243](https://github.com/verl-project/verl-ascend-recipe/pull/243) pins
+the previous training stack and remains independently reproducible.
+
+| Component | Candidate revision |
+| --- | --- |
+| VeOmni launcher | [41e8fa8e](https://github.com/JeffDamon/VeOmni/tree/41e8fa8eec27658ca4ec642e6a7c9799dca9eb89/experiments/qwen4_veomni_rl) |
+| verl | [743b0029](https://github.com/JeffDamon/verl/tree/743b002990369f2af61347f7e99e9498b6a4acb3) |
+| vLLM | [65ada0c4](https://github.com/JeffDamon/vllm/tree/65ada0c40e18d1100deee9c3deb351326a309e82) |
+| vLLM-Ascend | [215e9093](https://github.com/JeffDamon/vllm-ascend/tree/215e90939d499cf0c34771e189396d7faaa57059) |
+
+The entry
 `run_tp2_dp2_ep4_pr4_rows16.sh` requires verl with `actor.optim.state_offload`
 and `rollout.allow_full_weight_sleep`. The latter opts into deep sleep for a
 full actor weight refresh. Set it to false if your rollout uses partial
 weight updates. The entry keeps AIME validation before training and every
 25 steps. Profiling is disabled by default.
 
-Run `VEOMNI_CHECK_ONLY=1 bash "$entry"` before allocating the training workers.
+In the prepared A3 container, set `MODEL_PATH`, `TRAIN_FILE` and `TEST_FILE` to
+the read-only inputs and set `RUN_DIR` to a new writable directory. From the
+VeOmni checkout, validate the engine and Hydra configuration before training.
+
+```bash
+entry=experiments/qwen4_veomni_rl/run_tp2_dp2_ep4_pr4_rows16.sh
+VEOMNI_CHECK_ONLY=1 bash "$entry"
+```
+
+Use `bash "$entry"` with a fresh `RUN_DIR` when the devices are available.
+
 The audit checks the native model constructor, R3 configuration, and vLLM
 expert output alongside the training metrics. Set `--min-steps` explicitly
 for a shorter smoke test.
