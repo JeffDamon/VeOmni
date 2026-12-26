@@ -22,9 +22,11 @@ ignore_index, num_items_in_batch)``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from functools import lru_cache
 from typing import Any
 
+import torch
 from torch import Tensor, nn
 
 from veomni.distributed.parallel_state import get_parallel_state
@@ -120,6 +122,7 @@ def ForCausalLMLoss(
     *,
     op: Callable | None = None,
     loss_reduction_group: Any = None,
+    head_dtype: str | None = None,
     **kwargs,
 ) -> tuple[Tensor | None, Tensor | None, FusedLinearAuxOutput | None]:
     """Causal LM helper: choose target, flatten, token CE, optional reduce.
@@ -145,6 +148,15 @@ def ForCausalLMLoss(
     if logits_bias_weight is not None and logits_bias is None:
         raise ValueError("logits_bias_weight requires logits_bias to be provided.")
 
+    # A raw weight bypasses lm_head.forward. Cast before the projection and
+    # suppress autocast for the op, otherwise matmul rounds back to BF16.
+    projection = nullcontext()
+    if head_dtype == "float32" and hidden_states is not None and weights is not None:
+        projection = torch.autocast(device_type=hidden_states.device.type, enabled=False)
+        hidden_states, weights = hidden_states.float(), weights.float()
+        if logits_bias_weight is not None:
+            logits_bias, logits_bias_weight = logits_bias.float(), logits_bias_weight.float()
+
     if return_log_probs:
         if logits_bias is not None:
             raise NotImplementedError("logits_bias is supported by the chunk_loss loss path, not return_log_probs.")
@@ -158,18 +170,19 @@ def ForCausalLMLoss(
                 "the top-k distillation path."
             )
         if teacher_topk_ids is not None:
-            log_probs, entropy, distill, student_mass, teacher_mass = chunk_topk_distill_function(
-                hidden_states,
-                weights,
-                labels,
-                teacher_topk_ids,
-                teacher_topk_log_probs,
-                chunk_size=chunk_size,
-                ignore_index=ignore_index,
-                shift_labels=shift_labels,
-                temperature=temperature,
-                log_prob_min_clamp=log_prob_min_clamp,
-            )
+            with projection:
+                log_probs, entropy, distill, student_mass, teacher_mass = chunk_topk_distill_function(
+                    hidden_states,
+                    weights,
+                    labels,
+                    teacher_topk_ids,
+                    teacher_topk_log_probs,
+                    chunk_size=chunk_size,
+                    ignore_index=ignore_index,
+                    shift_labels=shift_labels,
+                    temperature=temperature,
+                    log_prob_min_clamp=log_prob_min_clamp,
+                )
             return (
                 None,
                 None,
@@ -181,15 +194,16 @@ def ForCausalLMLoss(
                     teacher_mass=teacher_mass,
                 ),
             )
-        log_probs, entropy = chunk_logprobs_function(
-            hidden_states,
-            weights,
-            labels,
-            chunk_size=chunk_size,
-            ignore_index=ignore_index,
-            shift_labels=shift_labels,
-            temperature=temperature,
-        )
+        with projection:
+            log_probs, entropy = chunk_logprobs_function(
+                hidden_states,
+                weights,
+                labels,
+                chunk_size=chunk_size,
+                ignore_index=ignore_index,
+                shift_labels=shift_labels,
+                temperature=temperature,
+            )
         return None, None, FusedLinearAuxOutput(log_probs=log_probs, entropy=entropy)
 
     if logits_bias is not None:
@@ -239,14 +253,15 @@ def ForCausalLMLoss(
         token_kwargs["logits_bias"] = logits_bias
     if logits_bias_weight is not None:
         token_kwargs["logits_bias_weight"] = logits_bias_weight
-    loss = token_op(
-        hidden,
-        target,
-        weight,
-        ignore_index=ignore_index,
-        num_items_in_batch=num_items_in_batch,
-        **token_kwargs,
-    )
+    with projection:
+        loss = token_op(
+            hidden,
+            target,
+            weight,
+            ignore_index=ignore_index,
+            num_items_in_batch=num_items_in_batch,
+            **token_kwargs,
+        )
     loss = _maybe_reduce_loss(
         loss,
         target,

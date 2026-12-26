@@ -32,6 +32,45 @@ pytestmark = pytest.mark.launch_plan(provider=LaunchSpec(device="cpu"))
 _ACCEL_LAUNCH = LaunchSpec(nproc=2)
 
 
+def test_fp32_head_preserves_tied_weights_and_checkpoint_config(tmp_path):
+    from tests.models.tiny_configs import tiny_qwen3_config
+    from tests.tools.training_utils import make_eager_ops_config
+    from veomni.models import build_config, build_foundation_model
+    from veomni.models.configuration_base import as_hf_config
+
+    tiny_qwen3_config(tie_word_embeddings=True).save_pretrained(tmp_path)
+    with pytest.raises(ValueError, match="head_dtype"):
+        build_config(str(tmp_path), head_dtype="fp32")
+    ops = make_eager_ops_config(cross_entropy_loss_implementation="chunk_loss")
+    model = build_foundation_model(
+        str(tmp_path), init_device="cpu", ops_implementation=ops, config_kwargs={"head_dtype": "float32"}
+    ).eval()
+    weight = model.get_output_embeddings().weight
+    assert weight is model.get_input_embeddings().weight
+    assert weight.dtype == torch.bfloat16
+    assert "head_dtype" not in model.config.to_diff_dict()
+    assert "head_dtype" not in as_hf_config(model.config).to_diff_dict()
+
+    config = tiny_qwen3_config(head_dtype="float32")
+    config.save_pretrained(tmp_path)
+    override = build_config(str(tmp_path), head_dtype=None)
+    assert override.head_dtype is None
+    assert override.to_diff_dict()["head_dtype"] == "float32"
+
+    ids = torch.tensor([[1, 7, 8, 9]])
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        scores = model(input_ids=ids, use_cache=False).logits
+        loss = model(input_ids=ids, labels=ids, use_cache=False).loss
+        aux = model(input_ids=ids, labels=ids, use_cache=False, return_log_probs=True).fused_linear_aux
+    assert scores.dtype == torch.float32
+    expected = scores[:, :-1].log_softmax(-1).gather(-1, ids[:, 1:, None]).squeeze(-1)
+    torch.testing.assert_close(loss, -expected.mean())
+    torch.testing.assert_close(aux.log_probs[:, :-1], expected)
+    loss.backward()
+    assert model.get_input_embeddings().weight is model.get_output_embeddings().weight is weight
+    assert weight.grad is not None and torch.isfinite(weight.grad).all()
+
+
 class _DummyConfig(PretrainedConfig):
     model_type = "veomni_dummy_base_test"
 

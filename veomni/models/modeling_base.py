@@ -16,11 +16,20 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import torch
 import torch.nn as nn
 from transformers import PreTrainedModel
 
 from .configuration_base import as_veomni_config, get_veomni_config_class
+
+
+def _fp32_lm_head(head: nn.Linear, input: torch.Tensor) -> torch.Tensor:
+    """Read the live (possibly tied or all-gathered) parameters for each projection."""
+    with torch.autocast(device_type=input.device.type, enabled=False):
+        bias = head.bias.float() if head.bias is not None else None
+        return nn.functional.linear(input.float(), head.weight.float(), bias)
 
 
 def set_fsdp_cpu_offload_device(model: nn.Module, device: torch.device | str | None) -> None:
@@ -50,6 +59,27 @@ class VeOmniPreTrainedModel(PreTrainedModel):
 
     def __init__(self, config, *args, **kwargs):
         super().__init__(as_veomni_config(config), *args, **kwargs)
+
+    def post_init(self):
+        super().post_init()
+        if self.config.head_dtype != "float32":
+            return
+
+        # Bind after HF ties embeddings and before FSDP wraps the model. Inner
+        # backbones can share this config without owning an output projection.
+        head = self.get_output_embeddings()
+        if head is None:
+            return
+        if not isinstance(head, nn.Linear) or type(head).forward is not nn.Linear.forward:
+            raise ValueError("head_dtype='float32' requires a standard linear output projection.")
+        head.forward = partial(_fp32_lm_head, head)
+
+        # Labeled forwards pass raw weights directly to the causal loss.
+        from .loss_utils import ForCausalLMLoss
+
+        loss = self.loss_function
+        if loss is ForCausalLMLoss or (isinstance(loss, partial) and loss.func is ForCausalLMLoss):
+            self.loss_function = partial(loss, head_dtype="float32")
 
     @classmethod
     def from_pretrained(cls, pretrained_model_name_or_path, *model_args, **kwargs):

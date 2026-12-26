@@ -54,12 +54,29 @@ def _prune_subconfig_ops_diff(config: PretrainedConfig, diff: dict[str, Any]) ->
             sub_dict.setdefault("ops_implementation", {}).update(resets)
 
 
+def _validate_head_dtype(head_dtype: str | None) -> None:
+    if head_dtype not in (None, "float32"):
+        raise ValueError(f"Unsupported head_dtype={head_dtype!r}. Expected None or 'float32'.")
+
+
+def _restore_checkpoint_head_dtype(config: PretrainedConfig, values: dict[str, Any]) -> None:
+    """Keep runtime overrides out of both local and remote-code HF exports."""
+    if "_checkpoint_head_dtype" in vars(config):
+        if config._checkpoint_head_dtype is None:
+            values.pop("head_dtype", None)
+        else:
+            values["head_dtype"] = config._checkpoint_head_dtype
+    values.pop("_checkpoint_head_dtype", None)
+
+
 class VeOmniPretrainedConfig(PretrainedConfig):
     """Config with instance-local, sparse ``ops_implementation`` as its only ops state.
 
     Native HF config classes opt in through :func:`get_veomni_config_class`.
     HF classes and instances outside VeOmni entry points are never patched.
     """
+
+    head_dtype: str | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -86,6 +103,7 @@ class VeOmniPretrainedConfig(PretrainedConfig):
             super().__post_init__(**kwargs)
         finally:
             del self._initializing_ops
+        _validate_head_dtype(self.head_dtype)
         for key in self.sub_configs:
             child = getattr(self, key, None)
             if isinstance(child, PretrainedConfig):
@@ -248,6 +266,9 @@ class VeOmniPretrainedConfig(PretrainedConfig):
         result = super().from_dict(dict(config_dict), **kwargs)
         config = result[0] if isinstance(result, tuple) else result
         as_veomni_config(config, validate=False)
+        if "head_dtype" in kwargs:
+            # A load-time precision override belongs to this run, not the source checkpoint.
+            config._checkpoint_head_dtype = config_dict.get("head_dtype")
         config._set_ops_implementation(None, _is_post_init=True, _validate=False)
         config._apply_ops_overrides(ops_implementation=ops, attn_implementation=attention, _validate=validate)
         return result
@@ -256,6 +277,9 @@ class VeOmniPretrainedConfig(PretrainedConfig):
         """Serialize selections and schema fields without the resolved runtime cache."""
         output = super().to_dict()
         output.pop("_ops_config_cache", None)
+        output.pop("_checkpoint_head_dtype", None)
+        if output.get("head_dtype") is None:
+            output.pop("head_dtype", None)
         return output
 
     def save_pretrained(self, save_directory, push_to_hub=False, **kwargs):
@@ -266,6 +290,7 @@ class VeOmniPretrainedConfig(PretrainedConfig):
 
     def to_diff_dict(self) -> dict[str, Any]:
         diff = super().to_diff_dict()
+        _restore_checkpoint_head_dtype(self, diff)
         _prune_subconfig_ops_diff(self, diff)
         return diff
 
@@ -373,6 +398,7 @@ def as_veomni_config(config: PretrainedConfig, *, validate: bool = True) -> VeOm
             own.setdefault("attn_implementation", attention)
         config.__class__ = get_veomni_config_class(type(config))
         config.ops_implementation = own
+    _validate_head_dtype(config.head_dtype)
     for key in config.sub_configs:
         child = getattr(config, key, None)
         if isinstance(child, PretrainedConfig):
@@ -402,6 +428,7 @@ def as_hf_config(config: PretrainedConfig) -> PretrainedConfig:
         attention = node._attn_implementation
         node.__dict__.pop("_ops_config_cache", None)
         if native_class is not None:
+            _restore_checkpoint_head_dtype(node, node.__dict__)
             node.__class__ = native_class
             node._attn_implementation_internal = attention
         for key in node.sub_configs:

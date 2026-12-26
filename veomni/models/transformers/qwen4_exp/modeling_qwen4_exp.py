@@ -18,7 +18,6 @@
 import itertools
 import math
 from collections.abc import Callable
-from contextlib import nullcontext
 from copy import copy
 from dataclasses import dataclass
 from functools import partial
@@ -55,6 +54,7 @@ from transformers.models.qwen4_exp.configuration_qwen4_exp import (
     Qwen4ExpTextConfig,
     Qwen4ExpVisionConfig,
 )
+from transformers.models.qwen4_moe import Qwen4MoeConfig
 from transformers.processing_utils import Unpack
 from transformers.utils import TransformersKwargs, auto_docstring, can_return_tuple, torch_compilable_check
 from transformers.utils.deprecation import deprecate_kwarg
@@ -80,7 +80,6 @@ from veomni.models.transformers.qwen4_exp.checkpoint_tensor_converter import (
     convert_qwen4_exp_fqn_to_index_mapping,
     create_qwen4_exp_checkpoint_tensor_converter,
 )
-from veomni.models.transformers.qwen4_exp.configuration_qwen4_moe import Qwen4MoeConfig
 from veomni.models.transformers.qwen4_exp.packed_ple import (
     correct_packed_ple_convolution,
     local_packed_boundary_indices,
@@ -3727,14 +3726,6 @@ class Qwen4ExpCausalLMOutputWithLogProbs(FusedLinearAuxOutputMixin, Qwen4ExpCaus
 # ======================================================================
 
 
-class _Float32LMHead(nn.Linear):
-    """Compute rollout-compatible logits without rounding the projection to BF16."""
-
-    def forward(self, hidden_states):
-        with torch.autocast(device_type=hidden_states.device.type, enabled=False):
-            return F.linear(hidden_states.float(), self.weight.float())
-
-
 @auto_docstring
 class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin):
     _create_checkpoint_tensor_converter = staticmethod(create_qwen4_exp_checkpoint_tensor_converter)
@@ -3753,8 +3744,7 @@ class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin)
     def __init__(self, config):
         super().__init__(config)
         self.model = Qwen4ExpModel(config)
-        head_cls = _Float32LMHead if getattr(config, "head_dtype", None) == "float32" else nn.Linear
-        self.lm_head = head_cls(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
+        self.lm_head = nn.Linear(config.text_config.hidden_size, config.text_config.vocab_size, bias=False)
         impl = config.ops_config.cross_entropy_loss_implementation
         self.veomni_ce = VeomniOp("cross_entropy_loss", "standard", impl)
         self.loss_function = partial(ForCausalLMLoss, op=self.veomni_ce)
@@ -3843,17 +3833,14 @@ class Qwen4ExpForConditionalGeneration(Qwen4ExpPreTrainedModel, GenerationMixin)
         logits = None
         fused_linear_aux = None
         if labels is not None:
-            # Both CE and chunked log probabilities project with the raw weight, bypassing lm_head.forward.
-            fp32_head = isinstance(self.lm_head, _Float32LMHead)
-            with torch.autocast(hidden_states.device.type, enabled=False) if fp32_head else nullcontext():
-                loss, logits, fused_linear_aux = self.loss_function(
-                    logits=logits,
-                    labels=labels,
-                    vocab_size=self.config.text_config.vocab_size,
-                    hidden_states=hidden_states.float() if fp32_head else hidden_states,
-                    weights=self.lm_head.weight.float() if fp32_head else self.lm_head.weight,
-                    **kwargs,
-                )
+            loss, logits, fused_linear_aux = self.loss_function(
+                logits=logits,
+                labels=labels,
+                vocab_size=self.config.text_config.vocab_size,
+                hidden_states=hidden_states,
+                weights=self.lm_head.weight,
+                **kwargs,
+            )
         else:
             logits = self.lm_head(hidden_states)
         # --- Patch.1 ---
@@ -4152,9 +4139,6 @@ class Qwen4MoeForConditionalGeneration(Qwen4ExpForConditionalGeneration):
     config_class = Qwen4MoeConfig
 
     def __init__(self, config):
-        head_dtype = getattr(config, "head_dtype", None)
-        if head_dtype not in (None, "float32"):
-            raise ValueError(f"Unsupported head_dtype={head_dtype!r}. Expected None or 'float32'.")
         super().__init__(config)
         if config.text_config.split_ngram_parts == 1:
             # Some training checkpoints store PLE as one matrix. Resolve the key

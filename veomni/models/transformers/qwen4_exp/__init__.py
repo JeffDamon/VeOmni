@@ -17,7 +17,7 @@ from veomni.models.registry import MODEL_CONFIG_REGISTRY, MODELING_REGISTRY
 
 @MODEL_CONFIG_REGISTRY.register("qwen4_moe")
 def register_qwen4_moe_config():
-    from .configuration_qwen4_moe import Qwen4MoeConfig
+    from transformers.models.qwen4_moe import Qwen4MoeConfig
 
     return Qwen4MoeConfig
 
